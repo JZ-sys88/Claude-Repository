@@ -63,6 +63,24 @@ self-disables below 0.05 msg/s rather than emitting noise.
 `review` writes a local HTML contact sheet with a thumbnail per candidate.
 Tick the ones you want and it builds the exact `render` command to run.
 
+## Reviewing and trimming
+
+```bash
+python highlights.py studio          # or double-click studio.bat
+```
+
+Opens http://localhost:8377. Pick a stream, watch each candidate (played from
+YouTube; a Twitch stream is first saved as a
+small local copy, `packages/<key>/preview.mp4`), set the start and end, tick the
+ones to keep, then make the shorts or the long video from the page. Trims save
+to `packages/<key>/picks.json` as you go. Renders land in `outbox/`.
+
+`--lan` also serves it to other devices on your network, for reviewing from a
+phone. There is no password, so use it on a trusted network only.
+
+Studio renders ignore the `--max-clip` caps: the length you set is the length
+you get.
+
 ## The three tiers
 
 1. **clips** — viewer-created clips from Helix, ranked by view count. Human

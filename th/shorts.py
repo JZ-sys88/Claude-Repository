@@ -20,6 +20,19 @@ LAYOUTS = {
         # gameplay area excluding the overlay column on the right
         "gameplay": (0, 0, 1479, 1080),
     },
+    # Overlay from late Oct 2026 (Invokyr stream): facecam bottom-left under
+    # semi-transparent chat. Measured on 1280x720 frames (cam 330x232 at
+    # y=488), scaled x1.5 and inset 3px. Gameplay excludes the chat column.
+    "untumbled_v2": {
+        "facecam": (3, 735, 489, 342),
+        "gameplay": (495, 0, 1425, 1080),
+    },
+    # GTA 6 streams (Dec 2026): facecam bottom-right, chat floating above it.
+    # Measured on a 1920x1080 frame (box from x=1424, y=731), inset 3-4px.
+    "untumbled_gta": {
+        "facecam": (1428, 734, 492, 346),
+        "gameplay": (0, 0, 1424, 1080),
+    },
     # whole frame, no facecam extraction
     "plain": {"facecam": None, "gameplay": (0, 0, 1920, 1080)},
 }
@@ -158,7 +171,8 @@ def render(src_clip, out_path, layout_name="untumbled", cam_h=640,
         "-movflags", "+faststart",
         out_path,
     ]
-    r = subprocess.run(cmd, capture_output=True, text=True)
+    r = subprocess.run(cmd, capture_output=True, text=True,
+                       encoding="utf-8", errors="replace")
     if r.returncode != 0:
         raise RuntimeError(f"vertical render failed: {r.stderr[-500:]}")
     return out_path

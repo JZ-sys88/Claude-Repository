@@ -13,7 +13,10 @@ import re
 import subprocess
 import sys
 
-YTDLP = [sys.executable, "-m", "yt_dlp"]
+# -X utf8 makes the child write UTF-8 even when piped on Windows (else cp1252,
+# which chokes on emoji in stream titles); we decode it as UTF-8 to match.
+YTDLP = [sys.executable, "-X", "utf8", "-m", "yt_dlp"]
+_TEXT = dict(capture_output=True, text=True, encoding="utf-8", errors="replace")
 
 TWITCH_ID = re.compile(r"^v?(\d{6,})$")
 TWITCH_URL = re.compile(r"twitch\.tv/videos/(\d+)")
@@ -60,7 +63,7 @@ def fetch_meta(source, timeout=120):
     """Fill title/duration/date. One yt-dlp metadata call, no download."""
     r = subprocess.run(
         YTDLP + ["--skip-download", "--dump-single-json", source.url],
-        capture_output=True, text=True, timeout=timeout,
+        timeout=timeout, **_TEXT,
     )
     if r.returncode != 0:
         return source
@@ -81,10 +84,10 @@ def channel_streams(handle, limit=200, tab="streams"):
     r = subprocess.run(
         YTDLP + ["--flat-playlist", "--playlist-end", str(limit),
                  "--print", "%(id)s\t%(duration)s\t%(title)s", url],
-        capture_output=True, text=True,
+        **_TEXT,
     )
     out = []
-    for line in r.stdout.splitlines():
+    for line in (r.stdout or "").splitlines():
         parts = line.split("\t")
         if len(parts) < 3:
             continue

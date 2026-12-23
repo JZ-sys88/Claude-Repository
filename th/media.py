@@ -8,11 +8,13 @@ import subprocess
 import sys
 import tempfile
 
-YTDLP = [sys.executable, "-m", "yt_dlp"]
+# -X utf8: child writes UTF-8 even when piped on Windows (see source.py).
+YTDLP = [sys.executable, "-X", "utf8", "-m", "yt_dlp"]
 
 
 def _run(cmd, **kw):
-    return subprocess.run(cmd, capture_output=True, text=True, **kw)
+    return subprocess.run(cmd, capture_output=True, text=True,
+                          encoding="utf-8", errors="replace", **kw)
 
 
 def have(tool):
@@ -74,7 +76,7 @@ def download_section(target, start, duration, out_path, quality=None):
     end = start + duration
     cmd = YTDLP + [
         "-f", quality,
-        "--download-sections", f"*{int(start)}-{int(end)}",
+        "--download-sections", f"*{start:.2f}-{end:.2f}",
         "--force-keyframes-at-cuts",
         "-o", out_path,
         url,
@@ -82,7 +84,7 @@ def download_section(target, start, duration, out_path, quality=None):
     if kind == "youtube":
         # YouTube needs a JS runtime for signature deciphering, and merging
         # DASH video+audio otherwise lands in .mkv regardless of the -o suffix.
-        cmd = YTDLP + ["--js-runtimes", "node,deno"] + cmd[len(YTDLP):]
+        cmd = YTDLP + ["--js-runtimes", "node"] + cmd[len(YTDLP):]
         cmd += ["--merge-output-format", "mp4"]
     r = _run(cmd)
     if r.returncode != 0:
@@ -225,7 +227,7 @@ def download_audio(target, duration, out_path):
     url, kind = _url_of(target)
     cmd = YTDLP + ["-f", AUDIO_QUALITY.get(kind, "bestaudio"), "-o", out_path]
     if kind == "youtube":
-        cmd += ["--js-runtimes", "node,deno"]
+        cmd += ["--js-runtimes", "node"]
     r = _run(cmd + [url])
     if r.returncode != 0:
         raise RuntimeError(f"audio download failed: {r.stderr[-400:]}")

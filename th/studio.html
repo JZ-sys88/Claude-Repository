@@ -1,0 +1,408 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="strict-origin-when-cross-origin">
+<title>Highlight studio</title>
+<style>
+:root { color-scheme: light dark; --bg:#fff; --fg:#111; --mut:#666; --card:#f4f4f5; --line:#d4d4d8; --acc:#7c3aed; }
+@media (prefers-color-scheme: dark) { :root { --bg:#0c0c0d; --fg:#f4f4f5; --mut:#a1a1aa; --card:#18181b; --line:#3f3f46; --acc:#a78bfa; } }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--bg); color:var(--fg); font:15px/1.45 system-ui,Segoe UI,sans-serif; }
+header { display:flex; gap:10px; padding:10px 14px; border-bottom:1px solid var(--line); align-items:center; flex-wrap:wrap; }
+header select { max-width:min(520px,100%); }
+main { display:grid; grid-template-columns:minmax(0,1fr) 340px; gap:14px; padding:14px; align-items:start; }
+@media (max-width:900px) { main { grid-template-columns:minmax(0,1fr); } }
+button, select { font:inherit; color:var(--fg); background:var(--card); border:1px solid var(--line); border-radius:7px; padding:6px 11px; cursor:pointer; }
+button.primary { border-color:var(--acc); color:var(--acc); font-weight:600; }
+.video { aspect-ratio:16/9; background:#000; border-radius:8px; overflow:hidden; }
+.video iframe { width:100%; height:100%; border:0; }
+.row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-top:10px; }
+.mut { color:var(--mut); font-size:13px; }
+.num { font-variant-numeric:tabular-nums; font-weight:600; }
+#bar { position:relative; height:44px; margin:14px 12px 0; background:var(--card); border-radius:6px; touch-action:none; cursor:pointer; }
+#sel { position:absolute; top:0; bottom:0; background:var(--acc); opacity:.3; }
+#head { position:absolute; top:-4px; bottom:-4px; width:2px; background:var(--fg); }
+.h { position:absolute; top:-3px; bottom:-3px; width:18px; margin-left:-9px; background:var(--acc); border-radius:5px; cursor:ew-resize; }
+#list { max-height:calc(100vh - 90px); overflow:auto; }
+@media (max-width:900px) { #list { max-height:none; } }
+.clip { display:flex; gap:9px; padding:9px; border:1px solid var(--line); border-radius:8px; margin-bottom:8px; cursor:pointer; }
+.clip.cur { border-color:var(--acc); background:var(--card); }
+.clip input { width:20px; height:20px; flex:none; }
+.quote { font-size:13px; color:var(--mut); overflow-wrap:anywhere; }
+#lines { margin-top:12px; max-height:190px; overflow:auto; border-top:1px solid var(--line); }
+#lines div { padding:3px 6px; cursor:pointer; font-size:13px; }
+#lines div.in { background:var(--card); }
+#lines div:hover { text-decoration:underline; }
+pre { background:var(--card); padding:8px; border-radius:7px; font-size:12px; white-space:pre-wrap; overflow-wrap:anywhere; }
+</style>
+</head>
+<body>
+<header>
+  <b>Highlight studio</b>
+  <select id="stream" aria-label="Stream"></select>
+  <span class="mut" id="status"></span>
+</header>
+<main>
+  <section>
+    <div class="video" id="video"></div>
+    <div id="bar"><div id="sel"></div><div id="head"></div>
+      <div class="h" id="hs" title="Drag to change the start"></div>
+      <div class="h" id="he" title="Drag to change the end"></div></div>
+    <div class="row">
+      <span>Start <span class="num" id="tStart">-</span></span>
+      <span>End <span class="num" id="tEnd">-</span></span>
+      <span>Length <span class="num" id="tLen">-</span></span>
+      <span class="mut">now at <span class="num" id="tNow">-</span></span>
+    </div>
+    <div class="row">
+      <button class="primary" id="play">Play clip</button>
+      <button id="before">Play from 15s earlier</button>
+      <button id="ending">Check the ending</button>
+      <button id="pause">Pause</button>
+    </div>
+    <div class="row">
+      <button id="setS">Start = now (I)</button>
+      <button data-nudge="start,-5">Start -5s</button>
+      <button data-nudge="start,-1">-1s</button>
+      <button data-nudge="start,1">+1s</button>
+    </div>
+    <div class="row">
+      <button id="setE">End = now (O)</button>
+      <button data-nudge="end,-1">End -1s</button>
+      <button data-nudge="end,1">+1s</button>
+      <button data-nudge="end,5">+5s</button>
+    </div>
+    <div class="row">
+      <button id="keep" class="primary">Keep this clip (K)</button>
+      <button id="reset">Undo trims</button>
+      <button id="add">New clip from here</button>
+    </div>
+    <div id="lines"></div>
+    <div class="row">
+      <b><span id="nKept">0</span> kept</b>
+      <select id="layout" aria-label="Overlay layout">
+        <option value="untumbled_gta">GTA overlay (cam bottom-right)</option>
+        <option value="untumbled_v2">New overlay (cam bottom-left)</option>
+        <option value="untumbled">Old overlay (cam top-right)</option>
+        <option value="plain">No facecam</option>
+      </select>
+      <label><input type="checkbox" id="captions" checked> captions</label>
+      <button class="primary" id="shorts">Make vertical shorts</button>
+      <button id="reel">Make one long video</button>
+      <button id="folder">Open output folder</button>
+    </div>
+    <pre id="log" hidden></pre>
+  </section>
+  <aside id="list"></aside>
+</main>
+
+<script>
+const $ = id => document.getElementById(id);
+let data, cur = 0, player, ready = false, stopAt = null, win = [0, 1];
+let saveTimer, saveChain = Promise.resolve();
+
+const fmt = s => {
+  s = Math.max(0, s);
+  const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = (s % 60).toFixed(1).padStart(4, "0");
+  return (h ? h + ":" + String(m).padStart(2, "0") : m) + ":" + x;
+};
+const clip = () => data.clips[cur];
+const round = t => Math.round(t * 10) / 10;
+
+async function api(path, body) {
+  const r = await fetch(path, body && {method: "POST", headers: {"X-Studio": "1"}, body: JSON.stringify(body)});
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error);
+  return j;
+}
+
+// Saves are chained so an older one can never land on top of a newer one.
+function save() {
+  clearTimeout(saveTimer);
+  saveTimer = null;
+  const body = {key: data.key, clips: data.clips};
+  saveChain = saveChain.then(() => api("/api/save", body))
+    .then(() => $("status").textContent = "saved")
+    .catch(e => $("status").textContent = "NOT SAVED: " + e.message);
+  return saveChain;
+}
+function changed() {
+  $("status").textContent = "saving...";
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(save, 400);
+  draw();
+}
+
+const now = () => ready ? player.time() : clip().start;
+function playRange(from, to) {
+  if (!ready) return;
+  stopAt = to;
+  player.seek(from);
+  player.play();
+}
+function seek(t) { if (ready) { stopAt = null; player.seek(Math.max(0, t)); } }
+
+function setEdge(edge, t) {
+  const c = clip();
+  if (edge === "start") {
+    c.start = round(Math.max(0, t));
+    if (c.end < c.start + 1) c.end = round(c.start + 10);
+  } else {
+    c.end = round(Math.max(1, t));
+    if (c.start > c.end - 1) c.start = round(Math.max(0, c.end - 10));
+  }
+  changed();
+}
+
+function rewindow() {
+  const c = clip();
+  win = [Math.max(0, c.start - 45), c.end + 45];
+}
+
+function draw() {
+  const c = clip();
+  $("tStart").textContent = fmt(c.start);
+  $("tEnd").textContent = fmt(c.end);
+  $("tLen").textContent = (c.end - c.start).toFixed(1) + "s";
+  $("keep").textContent = c.keep ? "Kept - click to drop (K)" : "Keep this clip (K)";
+  const pct = t => Math.min(100, Math.max(0, (t - win[0]) / (win[1] - win[0]) * 100));
+  $("sel").style.left = pct(c.start) + "%";
+  $("sel").style.width = pct(c.end) - pct(c.start) + "%";
+  $("hs").style.left = pct(c.start) + "%";
+  $("he").style.left = pct(c.end) + "%";
+  $("nKept").textContent = data.clips.filter(x => x.keep).length;
+  document.querySelectorAll(".clip").forEach((el, i) => {
+    const x = data.clips[i];
+    el.classList.toggle("cur", i === cur);
+    el.querySelector("input").checked = x.keep;
+    el.querySelector(".num").textContent = `${fmt(x.start)} (${Math.round(x.end - x.start)}s)`;
+  });
+  [...$("lines").children].forEach(el =>
+    el.classList.toggle("in", +el.dataset.end > c.start && +el.dataset.start < c.end));
+}
+
+function drawLines() {
+  const c = clip();
+  $("lines").replaceChildren(...data.transcript
+    .filter(s => s.end > c.start - 45 && s.start < c.end + 45)
+    .map(s => {
+      const d = document.createElement("div");
+      d.dataset.start = s.start;
+      d.dataset.end = s.end;
+      d.textContent = `${fmt(s.start)}  ${s.text.trim()}`;
+      d.onclick = () => seek(s.start);
+      return d;
+    }));
+}
+
+function select(i, play) {
+  cur = i;
+  rewindow();
+  drawLines();
+  draw();
+  const first = $("lines").querySelector(".in");
+  if (first) $("lines").scrollTop = first.offsetTop - $("lines").offsetTop - 40;
+  if (play) playRange(clip().start, clip().end);
+}
+
+function drawList() {
+  $("list").replaceChildren(...data.clips.map((c, i) => {
+    const el = document.createElement("div");
+    el.className = "clip";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.setAttribute("aria-label", "Keep clip");
+    box.onclick = e => { e.stopPropagation(); c.keep = box.checked; changed(); };
+    const body = document.createElement("div");
+    const time = document.createElement("div");
+    time.className = "num";
+    const meta = document.createElement("div");
+    meta.className = "quote";
+    meta.textContent = c.sources.join(" + ") + (c.quote ? " - " + c.quote.slice(0, 140) : "");
+    body.append(time, meta);
+    el.append(box, body);
+    el.onclick = () => select(i, true);
+    return el;
+  }));
+}
+
+async function openStream(key) {
+  if (saveTimer) save();
+  await saveChain;
+  data = await api("/api/stream/" + key);
+  stopAt = null;
+  $("layout").value = /gta/i.test(data.title) ? "untumbled_gta" : "untumbled_v2";
+  makePlayer(data.site, data.video, data.clips[0]?.start || 0)
+    .catch(e => $("status").textContent = e.message);
+  drawList();
+  if (data.clips.length) select(0, false);
+}
+
+// One interface over both sites, so the rest of the page does not care.
+const scripts = {};
+const loadScript = src => scripts[src] ||= new Promise((ok, fail) => {
+  const s = document.createElement("script");
+  s.src = src;
+  s.onload = ok;
+  s.onerror = () => { delete scripts[src]; fail(new Error("could not load the video player")); };
+  document.head.append(s);
+});
+
+async function makePlayer(site, video, at) {
+  ready = false;
+  player = null;
+  const box = document.createElement("div");
+  box.id = "player";
+  box.style.height = "100%";
+  $("video").replaceChildren(box);
+  if (site === "youtube") {
+    const api = new Promise(ok => window.YT?.Player ? ok() : window.onYouTubeIframeAPIReady = ok);
+    await loadScript("https://www.youtube.com/iframe_api");
+    await api;
+    const yt = new YT.Player("player", {
+      width: "100%", height: "100%", videoId: video,
+      playerVars: {start: Math.floor(at), rel: 0, playsinline: 1},
+      events: {
+        onReady: () => {
+          player = {time: () => yt.getCurrentTime(), seek: t => yt.seekTo(t, true),
+                    play: () => yt.playVideo(), pause: () => yt.pauseVideo(),
+                    paused: () => yt.getPlayerState() !== 1};
+          ready = true;
+        },
+        onError: e => $("status").textContent = "YouTube player error " + e.data,
+      },
+    });
+  } else {
+    await localPlayer(site + "-" + video, at, box);
+  }
+}
+
+async function localPlayer(key, at, box) {
+  for (;;) {
+    const {state} = await api("/api/preview/" + key);
+    if (!box.isConnected) return;          // another stream was picked meanwhile
+    if (state === "ready") break;
+    if (state !== "loading") throw new Error(state);
+    box.textContent = "Fetching a copy of this stream to play (first time only, a few minutes)...";
+    box.style.cssText = "height:100%;display:grid;place-items:center;color:#fff;text-align:center;padding:20px";
+    await new Promise(ok => setTimeout(ok, 3000));
+  }
+  const v = document.createElement("video");
+  v.src = "/media/" + key;
+  v.controls = v.playsInline = true;
+  v.style.cssText = "width:100%;height:100%";
+  v.onloadedmetadata = () => {
+    v.currentTime = at;
+    player = {time: () => v.currentTime, seek: t => v.currentTime = t,
+              play: () => v.play(), pause: () => v.pause(), paused: () => v.paused};
+    ready = true;
+  };
+  box.style.cssText = "height:100%";
+  box.replaceChildren(v);
+}
+
+setInterval(() => {
+  if (!ready || !data) return;
+  const t = player.time();
+  $("tNow").textContent = fmt(t);
+  $("head").style.left = Math.min(100, Math.max(0, (t - win[0]) / (win[1] - win[0]) * 100)) + "%";
+  // the upper bound stops a seek that has not landed yet from ending the preview
+  if (stopAt !== null && t >= stopAt && t < stopAt + 3) { player.pause(); stopAt = null; }
+}, 100);
+
+// timeline: drag a handle to trim, click elsewhere to seek
+let drag = null;
+const at = e => {
+  const r = $("bar").getBoundingClientRect();
+  return win[0] + Math.min(1, Math.max(0, (e.clientX - r.left) / r.width)) * (win[1] - win[0]);
+};
+$("bar").onpointerdown = e => {
+  drag = e.target.id === "hs" ? "start" : e.target.id === "he" ? "end" : null;
+  if (drag) { $("bar").setPointerCapture(e.pointerId); stopAt = null; if (ready) player.pause(); }
+  else seek(at(e));
+};
+$("bar").onpointermove = e => { if (drag) setEdge(drag, at(e)); };
+$("bar").onpointerup = () => {
+  if (!drag) return;
+  seek(drag === "start" ? clip().start : clip().end - 3);
+  drag = null;
+  rewindow();
+  drawLines();
+  draw();
+};
+
+$("play").onclick = () => playRange(clip().start, clip().end);
+$("before").onclick = () => playRange(Math.max(0, clip().start - 15), clip().end);
+$("ending").onclick = () => playRange(Math.max(clip().start, clip().end - 5), clip().end);
+$("pause").onclick = () => { stopAt = null; if (ready) player.pause(); };
+$("setS").onclick = () => { setEdge("start", now()); rewindow(); drawLines(); draw(); };
+$("setE").onclick = () => { stopAt = null; setEdge("end", now()); rewindow(); drawLines(); draw(); };
+document.querySelectorAll("[data-nudge]").forEach(b => b.onclick = () => {
+  const [edge, step] = b.dataset.nudge.split(",");
+  setEdge(edge, clip()[edge] + +step);
+  rewindow(); drawLines(); draw();
+});
+$("keep").onclick = () => { clip().keep = !clip().keep; changed(); };
+$("reset").onclick = () => { [clip().start, clip().end] = clip().orig; rewindow(); drawLines(); changed(); };
+$("add").onclick = () => {
+  const s = round(now()), e = round(s + 30);
+  data.clips.push({n: data.clips.length, start: s, end: e, orig: [s, e], keep: true, quote: "", sources: ["yours"]});
+  drawList();
+  select(data.clips.length - 1, false);
+  changed();
+  $("list").lastChild.scrollIntoView({block: "nearest"});
+};
+
+document.addEventListener("keydown", e => {
+  if (!data || e.ctrlKey || e.metaKey || e.altKey || e.target.tagName === "SELECT") return;
+  const k = e.key.toLowerCase();
+  if (k === "i") $("setS").click();
+  else if (k === "o") $("setE").click();
+  else if (k === "k") $("keep").click();
+  else if (k === " " && ready && e.target.tagName !== "BUTTON") {
+    e.preventDefault();
+    player.paused() ? player.play() : player.pause();
+  } else if (k === "arrowleft" || k === "arrowright") {
+    e.preventDefault();
+    seek(now() + (k === "arrowleft" ? -2 : 2));
+  }
+});
+
+async function poll() {
+  const j = await api("/api/job");
+  if (j.out === null) return;
+  $("log").hidden = false;
+  const head = j.running ? "Rendering... (a few minutes)" :
+    j.code === 0 ? "Finished -> " + j.out : "Render failed";
+  $("log").textContent = head + "\n" + j.log;
+  $("shorts").disabled = $("reel").disabled = j.running;
+  if (j.running) setTimeout(poll, 2000);
+}
+async function render(kind) {
+  try {
+    await save();
+    await api("/api/render", {key: data.key, kind, layout: $("layout").value, captions: $("captions").checked});
+    poll();
+  } catch (e) {
+    $("log").hidden = false;
+    $("log").textContent = e.message;
+  }
+}
+$("shorts").onclick = () => render("shorts");
+$("reel").onclick = () => render("reel");
+$("folder").onclick = () => api("/api/open", {});
+
+(async () => {
+  const streams = await api("/api/streams");
+  if (!streams.length) { $("status").textContent = "No analysed streams yet - run watch first."; return; }
+  $("stream").replaceChildren(...streams.map(s =>
+    new Option(`${s.title} (${s.site}, ${s.count} moments${s.kept ? ", " + s.kept + " kept" : ""})`, s.key)));
+  $("stream").onchange = () => openStream($("stream").value);
+  await openStream(streams[0].key);
+  poll();
+})();
+</script>
+</body>
+</html>

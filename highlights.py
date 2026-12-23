@@ -587,6 +587,12 @@ def cmd_render(a):
     return 0
 
 
+def cmd_studio(a):
+    """Local web page to watch candidates, trim them and render the picks."""
+    from th import studio
+    return studio.serve(port=a.port, lan=a.lan, open_browser=not a.no_browser)
+
+
 # -- arg parsing ---------------------------------------------------------
 def main():
     load_env()
@@ -685,7 +691,7 @@ def main():
     sh.add_argument("--source", help="render from this URL/id instead of the "
                                      "analysed VOD (e.g. the YouTube copy)")
     sh.add_argument("--layout", default="untumbled",
-                    choices=["untumbled", "plain"])
+                    choices=["untumbled", "untumbled_v2", "untumbled_gta", "plain"])
     sh.add_argument("--cam-height", type=int, default=640,
                     help="facecam band height in the 1920px frame")
     sh.add_argument("--max-clip", type=float, default=45.0)
@@ -712,6 +718,13 @@ def main():
     d.add_argument("--fade", type=float, default=0.4)
     d.add_argument("-o", "--out", default="reel.mp4")
     d.set_defaults(func=cmd_render)
+
+    st = sub.add_parser("studio", help="watch, trim and render in the browser")
+    st.add_argument("--port", type=int, default=8377)
+    st.add_argument("--lan", action="store_true",
+                    help="also reachable from other devices on your network")
+    st.add_argument("--no-browser", action="store_true")
+    st.set_defaults(func=cmd_studio)
 
     args = p.parse_args()
     return args.func(args)

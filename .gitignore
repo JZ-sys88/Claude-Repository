@@ -22,7 +22,11 @@ review.html
 packages/
 outbox/
 shorts/
+work/
+picks.json
+picked.json
 .watch_state.json
+.claude/
 
 # --- rendered media ------------------------------------------------------
 *.mp4
