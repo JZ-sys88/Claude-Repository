@@ -3,7 +3,7 @@
 Highlight pipeline for Untumbled's Twitch/YouTube streams. Read README.md first — it documents the tiers, recipes and known limits.
 
 ## Workflow (desktop does the work, phone drives it)
-1. `analyze` a VOD, then `review` to build the contact sheet and send it to Jason's phone (SendUserFile) so he can pick moments.
+1. Analyse the stream into `packages/` (`watch`), then Jason reviews, trims and renders in the studio (`studio.bat`). Only build a `review` contact sheet if he asks.
 2. `render` (long form) / `shorts` (9:16) the picked moments.
 3. Put finished files in `outbox/youtube/` (long form) or `outbox/tiktok/` (shorts) and send them to Jason's phone.
 
